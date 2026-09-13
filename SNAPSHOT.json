@@ -1,6 +1,6 @@
 {
   "client_version": "0.8.1-beta",
-  "release_status": "unreleased",
+  "release_status": "released",
   "source_revision": "a8f54c25ccb55625735187b7a8ccff340df0ed05",
   "files": [
     {
@@ -153,5 +153,7 @@
       "source_path": "tests/fixtures/tsa/signed_payload.json",
       "sha256": "0b23f2c8ab470fc57e108c2f5adba633de817b36ad7a8ba49078287aac85f292"
     }
-  ]
+  ],
+  "release_tag": "v0.8.1-beta",
+  "release_revision": "72cd33a6fe7d181f1b254b3d22098e97d1029d49"
 }

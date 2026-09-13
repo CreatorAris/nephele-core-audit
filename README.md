@@ -22,9 +22,9 @@ Auditable subset of the [Nephele Workshop](https://nephele.arisfusion.com) clien
 
 ## Current snapshot
 
-Target release: **0.8.1-beta (unreleased)**. This snapshot contains copyright-protection changes planned for that release; it does not claim these changes are already present in the 0.8.0-beta.1 installer.
+Client release: **0.8.1-beta**, released September 14, 2026. This snapshot contains the copyright-protection code shipped in that release.
 
-Source revision: `a8f54c25ccb55625735187b7a8ccff340df0ed05`. File mappings and SHA-256 digests are recorded in [SNAPSHOT.json](SNAPSHOT.json). Release status and tags will be updated when the client ships.
+Source revision: `a8f54c25ccb55625735187b7a8ccff340df0ed05`. File mappings and SHA-256 digests are recorded in [SNAPSHOT.json](SNAPSHOT.json). The `v0.8.1-beta` tag identifies this release snapshot.
 
 ## What this is
 
