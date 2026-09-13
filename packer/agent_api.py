@@ -28,7 +28,12 @@ def pack_image(
     copyright_info: str = "© ArisFusion Studio",
     output_folder_name: str = "Delivery_Pack",
 ) -> dict:
-    """One-click image packing: HD + preview + thumbnail."""
+    """Burn a visible watermark + creator declaration onto the image (single output).
+
+    The old multi-size delivery export (HD/preview/thumbnail) was removed; the
+    preview_max_size / thumbnail_max_size args are legacy no-ops kept for signature
+    compatibility — process_image now writes one file.
+    """
     try:
         src = Path(input_path)
         if not src.exists():
@@ -84,7 +89,7 @@ def generate_preview(
     protection_level: str = "none",
     copyright_info: str = "© ArisFusion Studio",
 ) -> dict:
-    """Generate preview image only (with optional watermark + AI protection)."""
+    """Generate a preview with the requested visible and invisible watermarks."""
     try:
         src = Path(input_path)
         dst = Path(output_path)
@@ -100,7 +105,14 @@ def generate_preview(
             copyright_info=copyright_info,
         )
 
+        from .watermark_protection import file_sha256
+
+        original_hash = file_sha256(src) if protection_level != "none" else ""
         image = packer.load_image(src)
+        image.load()
+        if original_hash and file_sha256(src) != original_hash:
+            raise PackerError("源图片在处理期间发生变化，请重新导出")
+        image.info["nephele_original_sha256"] = original_hash
         saved = packer.save_preview_version(image, dst, wm_path, wm_mode)
 
         return api_ok(

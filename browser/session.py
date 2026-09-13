@@ -2,6 +2,7 @@
 Browser Session Manager - Playwright 生命周期管理。
 单例模式，懒初始化，整个应用共享一个 browser 实例。
 """
+
 import asyncio
 import logging
 import os
@@ -28,6 +29,7 @@ async def _apply_stealth(page) -> bool:
     global _stealth_available
     try:
         from playwright_stealth import Stealth  # new API (>=2.x)
+
         await Stealth().apply_stealth_async(page)
         _stealth_available = True
         return True
@@ -35,6 +37,7 @@ async def _apply_stealth(page) -> bool:
         pass
     try:
         from playwright_stealth import stealth_async  # legacy API (1.x)
+
         await stealth_async(page)
         _stealth_available = True
         return True
@@ -59,12 +62,14 @@ def _check_stealth_available() -> bool:
         return _stealth_available
     try:
         from playwright_stealth import Stealth  # noqa: F401
+
         _stealth_available = True
         return True
     except ImportError:
         pass
     try:
         from playwright_stealth import stealth_async  # noqa: F401
+
         _stealth_available = True
         return True
     except ImportError:
@@ -78,7 +83,7 @@ def _check_stealth_available() -> bool:
 _BLOCKED_DOMAINS = (
     "adservice.google.com",
     "analytics.google.com",
-    "cdn.mxpnl.com",           # Mixpanel
+    "cdn.mxpnl.com",  # Mixpanel
     "connect.facebook.net",
     "doubleclick.net",
     "google-analytics.com",
@@ -96,33 +101,12 @@ _BLOCKED_DOMAINS = (
 
 # 浏览器加速：可安全跳过的资源类型后缀
 _BLOCKED_EXTENSIONS = (
-    ".woff", ".woff2", ".ttf", ".otf", ".eot",  # 字体
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".eot",  # 字体
 )
-
-
-_ALLOWED_PROXY_SCHEMES = ("http://", "https://", "socks5://", "socks4://")
-
-
-def _read_browser_proxy() -> Optional[dict]:
-    """
-    Read the user-configured browser proxy from QSettings("NepheleWorkshop", "Network").
-    Returns {"server": "..."} for Playwright, or None if unset/invalid.
-    Accepted: http://host:port, https://host:port, socks5://host:port, socks4://host:port.
-    Optional `user:pass@` is preserved (Playwright parses it).
-    """
-    try:
-        from PySide6.QtCore import QSettings
-        s = QSettings("NepheleWorkshop", "Network")
-        raw = (s.value("browser_proxy", "") or "").strip()
-        if not raw:
-            return None
-        if not any(raw.startswith(p) for p in _ALLOWED_PROXY_SCHEMES):
-            logger.warning("[Browser] Proxy scheme not supported: %s", raw)
-            return None
-        return {"server": raw}
-    except Exception as e:
-        logger.debug("[Browser] Proxy read failed: %s", e)
-        return None
 
 
 def check_playwright_available() -> bool:
@@ -132,6 +116,7 @@ def check_playwright_available() -> bool:
         return True
     try:
         import playwright  # noqa: F401
+
         _playwright_available = True
     except ImportError:
         _playwright_available = False
@@ -197,16 +182,12 @@ class BrowserManager:
             else:
                 return True
 
-        # 打包模式：让 Playwright 在 driver/package/.local-browsers/ 下找浏览器
-        # CI 构建时 PLAYWRIGHT_BROWSERS_PATH=0 会把 Chromium 装到这里
-        # 开发环境不设此变量时 Playwright 用默认路径 (%LOCALAPPDATA%\ms-playwright)
-        if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
-            import sys
-            # 检测打包模式：Nuitka 编译后 sys.executable 指向 .exe 而非 python.exe
-            exe_name = os.path.basename(sys.executable).lower()
-            if not exe_name.startswith("python"):
-                os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "0"
-                logger.debug("[Browser] 打包模式，设置 PLAYWRIGHT_BROWSERS_PATH=0")
+        # 主路径走系统 Edge (channel="msedge"),Microsoft 签名,杀软不动。
+        # Fallback 走 Playwright bundled Chromium,默认路径
+        # (%LOCALAPPDATA%\ms-playwright),开发环境通常存在,用户机器多半没装
+        # — 没 Edge 又没 Playwright Chromium 的用户会启动失败,日志会明确告知
+        # 需要装 Edge。我们不再 bundle Chromium 进 dist (用户机器上 Defender
+        # 会静默隔离 chrome-headless-shell.exe,bundle 进去也是徒劳)。
 
         self._headless = headless
         try:
@@ -216,10 +197,20 @@ class BrowserManager:
             return False
 
     async def _async_launch(self, headless: bool) -> bool:
-        """异步启动 Playwright + Chromium"""
-        from playwright.async_api import async_playwright
+        """启动 Playwright,优先系统 Edge,降级到 bundled Chromium。
 
-        logger.info("[Browser] 启动 Chromium (headless=%s)", headless)
+        Why prefer Edge:
+          Defender / Kaspersky 等杀软偶发把 Playwright bundled
+          chrome-headless-shell.exe 作为可疑文件静默隔离 (Playwright issue
+          #34306, Microsoft 自家 2022 batch update 修过同类大规模误报)。
+          系统 Edge 是 Microsoft 自己签名分发的, 杀软不会动它, 也不需要
+          打包到 dist 里 — Win10 1809+ / Win11 默认装。
+        Fallback to bundled Chromium:
+          少数没 Edge 的用户 (剥过的企业镜像 / 老 Win10) 会走 fallback。
+          fallback 二进制如果被 Defender 删了, 此次启动会失败, 这是预期行为
+          (用户体验差但不假装成功)。
+        """
+        from playwright.async_api import async_playwright
 
         self._playwright = await async_playwright().start()
 
@@ -231,17 +222,32 @@ class BrowserManager:
                 "--disable-default-apps",
                 # QUIC/UDP often fails under VPN TUN mode; force HTTPS over TCP.
                 "--disable-quic",
-            ]
+            ],
         }
 
-        # User-configured HTTP/SOCKS proxy — more reliable than relying on
-        # the OS-level VPN TUN (which may leak IPv6, block UDP, or miss DNS).
-        proxy_cfg = _read_browser_proxy()
-        if proxy_cfg:
-            launch_args["proxy"] = proxy_cfg
-            logger.info("[Browser] Using proxy: %s", proxy_cfg["server"])
+        last_error: Optional[Exception] = None
+        try:
+            logger.info("[Browser] 尝试启动系统 Edge (channel=msedge, headless=%s)", headless)
+            self._browser = await self._playwright.chromium.launch(channel="msedge", **launch_args)
+            logger.info("[Browser] 系统 Edge 启动成功")
+        except Exception as e:
+            last_error = e
+            logger.warning(
+                "[Browser] 系统 Edge 启动失败 (%s),fallback bundled Chromium",
+                e,
+            )
+            try:
+                self._browser = await self._playwright.chromium.launch(**launch_args)
+                logger.info("[Browser] bundled Chromium 启动成功")
+            except Exception as e2:
+                logger.error(
+                    "[Browser] 浏览器全部失败 — Edge: %s | bundled: %s",
+                    last_error,
+                    e2,
+                    exc_info=True,
+                )
+                return False
 
-        self._browser = await self._playwright.chromium.launch(**launch_args)
         self._context = await self._browser.new_context(
             viewport={"width": 1920, "height": 1080},
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -278,7 +284,9 @@ class BrowserManager:
     # than failing.
     _FALLBACK_CDP_PORTS = (9243,)
     _USER_PROFILE_DIR = os.path.join(
-        os.path.expanduser("~"), ".nephele_workshop", "chrome_profile",
+        os.path.expanduser("~"),
+        ".nephele_workshop",
+        "chrome_profile",
     )
 
     def ensure_user_browser(self) -> bool:
@@ -320,9 +328,7 @@ class BrowserManager:
         else:
             chrome_path = self._find_chrome_exe()
             if not chrome_path:
-                raise RuntimeError(
-                    "未找到 Chrome 或 Edge 浏览器。请确认已安装其中之一。"
-                )
+                raise RuntimeError("未找到 Chrome 或 Edge 浏览器。请确认已安装其中之一。")
 
             os.makedirs(self._USER_PROFILE_DIR, exist_ok=True)
             logger.info("[Browser] Launching Chrome: %s", chrome_path)
@@ -332,22 +338,36 @@ class BrowserManager:
                 [
                     chrome_path,
                     f"--remote-debugging-port={self.CDP_PORT}",
-                    f"--remote-allow-origins=*",
+                    "--remote-allow-origins=*",
                     f"--user-data-dir={self._USER_PROFILE_DIR}",
                     "--disable-features=DevToolsDebuggingRestrictions",
                     "--no-first-run",
                     "--no-default-browser-check",
                 ],
-                stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+                stdout=_sp.DEVNULL,
+                stderr=_sp.DEVNULL,
             )
 
             # Wait for CDP (up to 8 seconds — first launch with fresh profile is slow)
             import asyncio
+
             for _ in range(80):
                 if await self._probe_cdp(cdp_url):
                     break
                 await asyncio.sleep(0.1)
             else:
+                # Our own launch never exposed the debug port (e.g. port 9242
+                # held by another process). Terminate the Chrome WE spawned so
+                # it doesn't linger as an orphan window — and so a retry won't
+                # stack a second one. (This is NOT the reuse path; that Chrome
+                # is connected-to and must be left alone.)
+                proc = self._chrome_process
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                self._chrome_process = None
                 raise RuntimeError(
                     "Chrome 启动超时。请检查是否有其他程序占用了端口 "
                     f"{self.CDP_PORT}，或尝试手动关闭所有 Chrome 窗口后重试。"
@@ -390,8 +410,10 @@ class BrowserManager:
     async def _probe_cdp(cdp_url: str) -> bool:
         """Check if CDP endpoint is responding."""
         import asyncio
+
         try:
             import urllib.request
+
             req = urllib.request.Request(f"{cdp_url}/json/version", method="GET")
             loop = asyncio.get_event_loop()
             resp = await loop.run_in_executor(
@@ -410,10 +432,12 @@ class BrowserManager:
             base = os.environ.get(env_var, "")
             if not base:
                 continue
-            candidates.extend([
-                os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
-                os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
-            ])
+            candidates.extend(
+                [
+                    os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
+                    os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+                ]
+            )
         for path in candidates:
             if os.path.isfile(path):
                 return path
@@ -438,8 +462,9 @@ class BrowserManager:
         for ext in _BLOCKED_EXTENSIONS:
             await self._context.route(f"**/*{ext}", _block_handler)
 
-        logger.debug("[Browser] 路由拦截规则已设置 (%d 域名, %d 扩展名)",
-                     len(_BLOCKED_DOMAINS), len(_BLOCKED_EXTENSIONS))
+        logger.debug(
+            "[Browser] 路由拦截规则已设置 (%d 域名, %d 扩展名)", len(_BLOCKED_DOMAINS), len(_BLOCKED_EXTENSIONS)
+        )
 
     def _on_page_response(self, response) -> None:
         """同步响应事件处理器 — 将异步缓存任务调度到事件循环。"""
@@ -453,10 +478,7 @@ class BrowserManager:
 
             if not is_image:
                 url_lower = response.url.lower().split("?")[0]
-                is_image = any(
-                    url_lower.endswith(ext)
-                    for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")
-                )
+                is_image = any(url_lower.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"))
 
             if not is_image:
                 return
@@ -515,7 +537,9 @@ class BrowserManager:
 
             logger.debug(
                 "[Browser] 拦截缓存图片: %s (%d KB, %d URLs)",
-                response.url[:80], size // 1024, cached_url_count,
+                response.url[:80],
+                size // 1024,
+                cached_url_count,
             )
         except Exception:
             pass  # 不让缓存异常影响页面加载
@@ -564,8 +588,7 @@ class BrowserManager:
 
     # ========== 页面操作 ==========
 
-    def navigate(self, url: str, wait_until: str = "domcontentloaded",
-                 timeout_ms: int = 30000) -> dict:
+    def navigate(self, url: str, wait_until: str = "domcontentloaded", timeout_ms: int = 30000) -> dict:
         """导航到 URL
 
         Args:
@@ -602,8 +625,7 @@ class BrowserManager:
     async def _async_wait_for_load_state(self, state: str, timeout_ms: int) -> None:
         await self._page.wait_for_load_state(state, timeout=timeout_ms)
 
-    async def _async_navigate(self, url: str, wait_until: str,
-                              timeout_ms: int = 30000) -> dict:
+    async def _async_navigate(self, url: str, wait_until: str, timeout_ms: int = 30000) -> dict:
         # 自动补全 scheme
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
@@ -623,10 +645,16 @@ class BrowserManager:
 
         # Layer 1: URL 重定向检测（如 B 站跳转到 passport.bilibili.com）
         login_url_patterns = [
-            "passport.bilibili.com", "accounts.google.com",
-            "login.microsoftonline.com", "id.apple.com",
-            "/login", "/signin", "/sign-in", "/passport",
-            "/auth/login", "/oauth/authorize",
+            "passport.bilibili.com",
+            "accounts.google.com",
+            "login.microsoftonline.com",
+            "id.apple.com",
+            "/login",
+            "/signin",
+            "/sign-in",
+            "/passport",
+            "/auth/login",
+            "/oauth/authorize",
         ]
         url_lower = final_url.lower()
         is_login_page = any(pat in url_lower for pat in login_url_patterns)
@@ -669,13 +697,184 @@ class BrowserManager:
                 pass  # JS 执行失败不影响正常导航
 
         if is_login_page:
-            msg = (f"已导航到: {title} (需要登录！浏览器无登录态，"
-                   f"建议改用公开API或询问用户获取具体信息)")
-            return {"success": True, "message": msg, "title": title,
-                    "url": final_url, "login_required": True}
+            msg = f"已导航到: {title} (需要登录！浏览器无登录态，建议改用公开API或询问用户获取具体信息)"
+            return {"success": True, "message": msg, "title": title, "url": final_url, "login_required": True}
 
-        return {"success": True, "message": f"已导航到: {title}",
-                "title": title, "url": final_url}
+        return {"success": True, "message": f"已导航到: {title}", "title": title, "url": final_url}
+
+    # ========== General page read (authenticated-tier backend) ==========
+    # Backend for core.browser.page_reader Tier 2/3. Navigates, scrolls to
+    # trigger lazy content, then runs the shared canonical extraction script
+    # in-page. ``mode`` selects the context: "user" = persistent profile
+    # (real cookies), "headless" = anonymous. Raises on backend-unavailable
+    # so the page_reader cascade records the attempt and falls through.
+
+    def read_page(
+        self,
+        url: str,
+        *,
+        extract_js: str,
+        extract_opts: dict,
+        scroll_rounds: int = 2,
+        nav_timeout_ms: int = 30000,
+        mode: str = "headless",
+    ) -> dict:
+        """Navigate + scroll + run ``extract_js`` in-page; return its result.
+
+        Returns the extraction dict (normalized shape), with ``login_required``
+        propagated from navigation when a login wall is detected. Raises
+        RuntimeError if the chosen browser backend cannot start.
+        """
+        if mode == "user":
+            if not self.ensure_user_browser():
+                raise RuntimeError("persistent browser unavailable (Chrome/Edge not found or CDP failed)")
+        else:
+            if not self.ensure_browser(headless=True):
+                raise RuntimeError("headless browser unavailable (Playwright/Edge missing)")
+        return self._run(
+            self._async_read_page(url, extract_js, extract_opts, scroll_rounds, nav_timeout_ms)
+        )
+
+    async def _async_read_page(
+        self,
+        url: str,
+        extract_js: str,
+        extract_opts: dict,
+        scroll_rounds: int,
+        nav_timeout_ms: int,
+    ) -> dict:
+        nav = await self._async_navigate(url, "domcontentloaded", nav_timeout_ms)
+        if not nav.get("success"):
+            raise RuntimeError(nav.get("message", "navigation failed"))
+
+        # Scroll to trigger lazy-loaded content (best-effort; never fatal).
+        for _ in range(max(0, scroll_rounds)):
+            try:
+                await self._page.mouse.wheel(0, 1200)
+            except Exception:  # noqa: swallow -- best-effort scroll; fall back to JS
+                try:
+                    await self._page.evaluate("window.scrollBy(0, window.innerHeight * 0.9)")
+                except Exception:  # noqa: swallow -- scroll is best-effort, never fatal
+                    pass
+            await asyncio.sleep(0.6)
+        try:
+            await self._page.wait_for_load_state("load", timeout=3000)
+        except Exception:  # noqa: swallow -- post-scroll settle is best-effort
+            pass
+
+        try:
+            data = await self._page.evaluate(extract_js, extract_opts)
+        except Exception as e:
+            raise RuntimeError(f"page extraction failed: {e}")
+        if not isinstance(data, dict):
+            data = {}
+        data.setdefault("final_url", nav.get("url") or url)
+        data.setdefault("title", nav.get("title") or "")
+        if nav.get("login_required"):
+            data["login_required"] = True
+            data.setdefault("message", nav.get("message", ""))
+        return data
+
+    # ========== Scripted interaction (search / submit / paginate) ==========
+    # Backend for core.browser.page_reader.interact_page Tier 2/3. Navigates,
+    # runs a click/type/scroll/press/wait sequence, then runs the canonical
+    # extractor on the resulting page. Read-oriented — no writes to accounts.
+
+    def interact(
+        self,
+        url: str,
+        *,
+        actions: list,
+        extract_js: str,
+        extract_opts: dict,
+        scroll_rounds: int = 0,
+        nav_timeout_ms: int = 30000,
+        mode: str = "headless",
+    ) -> dict:
+        if mode == "user":
+            if not self.ensure_user_browser():
+                raise RuntimeError("persistent browser unavailable")
+        else:
+            if not self.ensure_browser(headless=True):
+                raise RuntimeError("headless browser unavailable")
+        return self._run(
+            self._async_interact(url, actions, extract_js, extract_opts, scroll_rounds, nav_timeout_ms)
+        )
+
+    async def _async_interact(
+        self,
+        url: str,
+        actions: list,
+        extract_js: str,
+        extract_opts: dict,
+        scroll_rounds: int,
+        nav_timeout_ms: int,
+    ) -> dict:
+        nav = await self._async_navigate(url, "domcontentloaded", nav_timeout_ms)
+        if not nav.get("success"):
+            raise RuntimeError(nav.get("message", "navigation failed"))
+
+        action_log: list = []
+        for step in actions:
+            ok, detail = await self._async_do_action(step)
+            action_log.append({"op": step.get("op"), "ok": ok, "detail": detail})
+            await asyncio.sleep(0.2)
+
+        for _ in range(max(0, scroll_rounds)):
+            try:
+                await self._page.mouse.wheel(0, 1200)
+            except Exception:  # noqa: swallow -- best-effort scroll
+                pass
+            await asyncio.sleep(0.6)
+
+        try:
+            data = await self._page.evaluate(extract_js, extract_opts)
+        except Exception as e:
+            raise RuntimeError(f"page extraction failed: {e}")
+        if not isinstance(data, dict):
+            data = {}
+        data.setdefault("final_url", self._page.url if self._page else (nav.get("url") or url))
+        data.setdefault("title", nav.get("title") or "")
+        data["action_log"] = action_log
+        return data
+
+    async def _async_do_action(self, step: dict) -> tuple[bool, str]:
+        """Run one action. click/type raise on failure (honest); others soft."""
+        op = step.get("op")
+        try:
+            if op == "click":
+                await self._page.click(step["selector"], timeout=8000)
+                try:
+                    await self._page.wait_for_load_state("domcontentloaded", timeout=8000)
+                except Exception:  # noqa: swallow -- not all clicks navigate
+                    pass
+                return True, step["selector"]
+            if op == "type":
+                await self._page.fill(step["selector"], step.get("text", ""), timeout=8000)
+                if step.get("submit"):
+                    await self._page.press(step["selector"], "Enter")
+                    try:
+                        await self._page.wait_for_load_state("domcontentloaded", timeout=8000)
+                    except Exception:  # noqa: swallow -- not all submits navigate
+                        pass
+                return True, step["selector"]
+            if op == "press":
+                await self._page.keyboard.press(step.get("key", "Enter"))
+                return True, step.get("key", "Enter")
+            if op == "scroll":
+                for _ in range(int(step.get("amount", 1))):
+                    await self._page.mouse.wheel(0, 1200)
+                    await asyncio.sleep(0.5)
+                return True, f"x{step.get('amount', 1)}"
+            if op == "wait":
+                await asyncio.sleep(int(step.get("ms", 500)) / 1000.0)
+                return True, f"{step.get('ms', 500)}ms"
+        except Exception as e:
+            if op in ("click", "type"):
+                raise RuntimeError(f"action {op}({step.get('selector', '')}) failed: {e}")
+            logger.debug("[Browser] action %s soft-fail: %s", op, e)
+            return False, str(e)
+        return False, "unknown op"
 
     def snapshot(self, interactive_only: bool = False) -> dict:
         """生成页面 Semantic Snapshot"""
@@ -688,6 +887,7 @@ class BrowserManager:
 
     async def _async_snapshot(self, interactive_only: bool) -> dict:
         from core.browser.snapshot import semantic_snapshot
+
         snapshot_text, ref_map = await semantic_snapshot(self._page, interactive_only)
         self._ref_map = ref_map
         return {
@@ -707,6 +907,7 @@ class BrowserManager:
 
     async def _async_snapshot_annotated(self) -> dict:
         from core.browser.snapshot import annotated_screenshot
+
         snapshot_text, ref_map, screenshot_path = await annotated_screenshot(self._page)
         self._ref_map = ref_map
         return {
@@ -729,6 +930,7 @@ class BrowserManager:
 
     async def _async_click(self, ref_id: str) -> dict:
         from core.browser.snapshot import resolve_ref
+
         locator = await resolve_ref(self._page, self._ref_map, ref_id)
         await locator.click(timeout=10000)
         # 点击后等待一下可能的页面变化
@@ -749,6 +951,7 @@ class BrowserManager:
 
     async def _async_type(self, ref_id: str, text: str) -> dict:
         from core.browser.snapshot import resolve_ref
+
         locator = await resolve_ref(self._page, self._ref_map, ref_id)
         await locator.fill(text, timeout=10000)
         return {"success": True, "message": f"已在 {ref_id} 输入文本"}
@@ -797,7 +1000,8 @@ class BrowserManager:
         """提取页面图片，过滤 min_size 以下的小图。
         支持 srcset、data-src 等懒加载属性，自动选取最大尺寸。
         """
-        images = await self._page.evaluate("""
+        images = await self._page.evaluate(
+            """
             (minSize) => {
                 /**
                  * 从 srcset 中挑最大的 URL
@@ -856,7 +1060,9 @@ class BrowserManager:
                 }
                 return results;
             }
-        """, min_size)
+        """,
+            min_size,
+        )
 
         # 去重 + CDN URL 升级（缩略图 → 大图）
         seen = set()
@@ -889,7 +1095,9 @@ class BrowserManager:
         # too strict / wrong lazy-load attributes).
         logger.info(
             "[Browser] extract_images: raw=%d filtered_unique=%d min_size=%d",
-            len(images), len(unique), min_size,
+            len(images),
+            len(unique),
+            min_size,
         )
 
         # When raw==0, dump page title + first 300 chars of body text so we
@@ -905,8 +1113,10 @@ class BrowserManager:
                 })""")
                 logger.info(
                     "[Browser] extract_images raw=0 diag: url=%s title=%r bodyLen=%d head=%r",
-                    probe.get("url"), probe.get("title"),
-                    probe.get("bodyLen", 0), probe.get("bodyHead", ""),
+                    probe.get("url"),
+                    probe.get("title"),
+                    probe.get("bodyLen", 0),
+                    probe.get("bodyHead", ""),
                 )
             except Exception as e:  # noqa: BLE001
                 logger.warning("[Browser] raw=0 diagnostic failed: %s", e)
@@ -973,9 +1183,8 @@ class BrowserManager:
                 # 例: extract 返回 mir-s3-cdn-cf.behance.net/projects/404/xxx.png
                 #      缓存中是 mir-cdn.behance.net/v1/rendition/projects/404/xxx.png
                 # 注意: 跳过已升级分辨率的 URL，避免匹配到低分辨率缓存
-                is_upgraded_url = (
-                    ("behance.net" in url and "/projects/1400/" in url) or
-                    ("pinimg.com" in url and "/736x/" in url)
+                is_upgraded_url = ("behance.net" in url and "/projects/1400/" in url) or (
+                    "pinimg.com" in url and "/736x/" in url
                 )
                 if not body and self._image_response_cache and not is_upgraded_url:
                     filename = url.rsplit("/", 1)[-1].split("?")[0]
@@ -985,7 +1194,8 @@ class BrowserManager:
                                 body = cached_body
                                 logger.debug(
                                     "[Browser] 文件名模糊匹配: %s → %s",
-                                    filename, cached_url[:60],
+                                    filename,
+                                    cached_url[:60],
                                 )
                                 break
 
@@ -1011,7 +1221,10 @@ class BrowserManager:
 
         logger.info(
             "[Browser] 图片缓存完成: %d/%d (拦截=%d, 请求=%d)",
-            len(cached), len(urls[:30]), from_intercept, from_request,
+            len(cached),
+            len(urls[:30]),
+            from_intercept,
+            from_request,
         )
         return {"success": True, "cached": cached}
 
@@ -1054,20 +1267,25 @@ class BrowserManager:
 
         return {"success": True, "message": text}
 
-    def screenshot(self, path: Optional[str] = None) -> dict:
-        """截图保存"""
+    def screenshot(self, path: Optional[str] = None, full_page: bool = False) -> dict:
+        """截图保存。
+
+        full_page=False (default): viewport only — agent debug / quick previews.
+        full_page=True: capture the whole scrollable page (required for evidence).
+        """
         if not self._page:
             return {"success": False, "message": "浏览器未打开"}
         try:
-            return self._run(self._async_screenshot(path))
+            return self._run(self._async_screenshot(path, full_page))
         except Exception as e:
             return {"success": False, "message": f"截图失败: {e}"}
 
-    async def _async_screenshot(self, path: Optional[str]) -> dict:
+    async def _async_screenshot(self, path: Optional[str], full_page: bool) -> dict:
         import tempfile
+
         if not path:
             path = os.path.join(tempfile.gettempdir(), "nephele_screenshot.png")
-        await self._page.screenshot(path=path, full_page=False)
+        await self._page.screenshot(path=path, full_page=full_page)
         return {"success": True, "message": f"截图已保存: {path}", "output_path": path}
 
     def save_pdf(self, path: Optional[str] = None, full_page: bool = True) -> dict:
@@ -1102,16 +1320,16 @@ class BrowserManager:
             header_template=(
                 '<div style="font-size:8px; width:100%; text-align:center; '
                 'color:#666; padding:5px 20px;">'
-                f'<span>{current_url}</span>'
-                '</div>'
+                f"<span>{current_url}</span>"
+                "</div>"
             ),
             footer_template=(
                 '<div style="font-size:8px; width:100%; padding:5px 20px; '
                 'color:#666; display:flex; justify-content:space-between;">'
-                f'<span>Nephele Workshop Evidence Capture — {now_str}</span>'
+                f"<span>Nephele Workshop Evidence Capture — {now_str}</span>"
                 '<span>Page <span class="pageNumber"></span> / '
                 '<span class="totalPages"></span></span>'
-                '</div>'
+                "</div>"
             ),
         )
 
@@ -1124,7 +1342,6 @@ class BrowserManager:
             "output_path": path,
             "data": {"url": current_url, "timestamp": now_str},
         }
-
 
     def create_evidence_context(self, har_path: str) -> dict:
         """

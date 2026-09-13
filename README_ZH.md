@@ -12,13 +12,19 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10-blue.svg)](https://www.python.org)
-[![Tracks](https://img.shields.io/badge/tracks-v0.3.2--alpha-purple.svg)](https://nephele.arisfusion.com/changelog)
+[![Tracks](https://img.shields.io/badge/tracks-v0.8.1--beta-purple.svg)](https://nephele.arisfusion.com/changelog)
 [![GitHub stars](https://img.shields.io/github/stars/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/stargazers)
 [![GitHub last commit](https://img.shields.io/github/last-commit/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/commits)
 
 [English](README.md) · [审计白皮书](https://nephele.arisfusion.com/docs/security/audit)
 
 </div>
+
+## 当前快照
+
+目标版本：**0.8.1-beta（尚未发布）**。本快照包含该版本计划发布的版权加固，不能视为 0.8.0-beta.1 安装包已包含这些改动。
+
+来源代码修订为 `a8f54c25ccb55625735187b7a8ccff340df0ed05`。逐文件映射与 SHA-256 见 [SNAPSHOT.json](SNAPSHOT.json)。实际发版后再更新发布状态和对应 tag。
 
 ## 这是什么
 
@@ -28,13 +34,13 @@
 
 ## 范围
 
-只包含审计文档引用过的模块。
+包含审计文档引用的模块、安全相关辅助模块和对应回归测试。
 
 | 模块 | 文件 | 职责 |
 |:---|:---|:---|
-| 数字存证 | `rights/logic.py`、`rights/utils.py`、`rights/tsa_client.py`、`rights/rights_packer.py`、`rights/url_evidence.py` | SHA-256 哈希、Merkle Tree、RFC 3161 TSA 客户端、`.nep` 容器、URL 取证 |
+| 数字存证 | `rights/logic.py`、`rights/utils.py`、`rights/tsa_client.py`、`rights/rights_packer.py`、`rights/url_evidence.py`、`rights/certification_manifest.py`、`rights/tsa_verify.py`、`rights/pdf_generator.py` | SHA-256 哈希、Merkle Tree、RFC 3161 TSA 客户端、`.nep` 容器、URL 取证 |
 | 浏览器抓取 | `browser/session.py` | URL 取证用到的 Playwright 会话与截图辅助 |
-| 隐水印 | `packer/watermark_protection.py`、`packer/logic.py`、`packer/agent_api.py`、`workers/watermark_worker.py` | 盲水印嵌入与提取、定长编码、round-trip 验证 |
+| 隐水印 | `packer/watermark_protection.py`、`packer/logic.py`、`packer/agent_api.py`、`packer/watermark_keys.py`、`workers/watermark_worker.py`、`workers/packer_worker.py` | 认证隐水印、旧格式提取、加密密钥备份恢复、最终文件回读验证 |
 | AI 元数据检测 | `validator/logic.py`、`validator/c2pa_verifier.py`、`workers/ai_detector_worker.py` | EXIF / XMP / C2PA 解析、规则匹配、证据分级 |
 
 不在本仓库范围内（各自有独立威胁模型，不公开）：
@@ -44,9 +50,17 @@
 - AI Agent 循环与云端推理（`core/agent_loop.py`、服务端代码）
 - 客户端更新与 SSL 固定（`core/updater.py`、`core/ssl_pinning.py`）
 
+## 本次安全边界
+
+- 新水印包含随机作品标识、短署名和 HMAC 校验；旧水印文本仍可读取，但不表示已通过认证。密钥备份加密，恢复会合并现有密钥。
+- 新版存证对完整清单摘要申请 RFC 3161 时间戳，将作者声明、作品哈希和可用的水印记录一起绑定。旧包只能证明原本覆盖的文件数据，不能补出旧时刻的署名绑定。
+- TSA 令牌验证包含 CMS 签名和到本地受信根的证书链；公开证书位于 `resources/tsa_trust.pem`。
+- 水印认证不证明原创或作者身份，也不保证缩放、裁切后仍可提取。
+- `tests/unit/` 与 `tests/fixtures/tsa/` 保留原测试路径，含合成测试数据和公开 TSA 令牌；它们供审计阅读，并非独立测试包。
+
 ## 版本对应
 
-本仓库的每个 tag 对应一个 Nephele Workshop 客户端发布版本（例如 `v0.3.2-alpha`）。网站上的审计文档锁定到某个具体 commit / tag，构建期从本仓库读取源码。
+本仓库的每个 tag 对应一个 Nephele Workshop 客户端发布版本。网站上的审计文档锁定到某个具体 commit / tag，构建期从本仓库读取源码。
 
 目录结构与上游客户端代码树的映射关系：
 
@@ -87,4 +101,5 @@ MIT，见 [LICENSE](LICENSE)。可自由复制、修改、再分发；保留版�
 
 - [nephele-verify](https://github.com/CreatorAris/nephele-verify) —— `.nep` 存证文件的独立验证页
 - [nephele-wisp](https://github.com/CreatorAris/nephele-wisp) —— 浏览器侧伴侣（Chrome / Edge 扩展）
-- [nephele-remote](https://github.com/CreatorAris/nephele-remote) —— 移动伴侣（Expo / React Native 应用）
+
+- [nephele-remote](https://github.com/CreatorAris/nephele-remote) —— 移动端伴侣（Expo / React Native）

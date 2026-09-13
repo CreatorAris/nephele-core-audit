@@ -28,11 +28,11 @@ class MerkleTree:
         bump can introduce domain separation; the current version is safe for our
         threat model (user-submitted files, not adversarial tree construction).
     """
-    
-    def __init__(self, hash_algorithm: str = 'sha256'):
+
+    def __init__(self, hash_algorithm: str = "sha256"):
         """
         初始化 Merkle Tree
-        
+
         Args:
             hash_algorithm: 哈希算法，默认 'sha256'
         """
@@ -40,14 +40,14 @@ class MerkleTree:
         self.leaves: List[str] = []
         self.tree: List[List[str]] = []
         self.root_hash: Optional[str] = None
-    
+
     def add_leaf(self, data: bytes) -> str:
         """
         添加叶子节点（文件哈希）
-        
+
         Args:
             data: 文件数据或哈希值（bytes）
-        
+
         Returns:
             叶子节点的哈希值
         """
@@ -56,38 +56,38 @@ class MerkleTree:
         leaf_hash = hash_obj.hexdigest()
         self.leaves.append(leaf_hash)
         return leaf_hash
-    
+
     def add_file_hash(self, file_hash: str) -> None:
         """
         直接添加文件哈希值（已计算好的）
-        
+
         Args:
             file_hash: 文件的十六进制哈希值
         """
         self.leaves.append(file_hash)
-    
+
     def build(self) -> str:
         """
         构建 Merkle Tree 并返回根哈希
-        
+
         Returns:
             根哈希值（十六进制字符串）
         """
         if not self.leaves:
             raise ValueError("Merkle Tree 没有叶子节点")
-        
+
         # 如果只有一个叶子节点，直接返回
         if len(self.leaves) == 1:
             self.root_hash = self.leaves[0]
             return self.root_hash
-        
+
         # 构建树：从叶子节点开始，逐层向上
         current_level = self.leaves.copy()
         self.tree = [current_level]
-        
+
         while len(current_level) > 1:
             next_level = []
-            
+
             # 成对处理节点
             for i in range(0, len(current_level), 2):
                 if i + 1 < len(current_level):
@@ -96,20 +96,20 @@ class MerkleTree:
                 else:
                     # 奇数个节点：最后一个节点复制后与自己合并
                     combined = current_level[i] + current_level[i]
-                
+
                 # 计算父节点哈希
                 hash_obj = hashlib.new(self.hash_algorithm)
-                hash_obj.update(combined.encode('utf-8'))
+                hash_obj.update(combined.encode("utf-8"))
                 parent_hash = hash_obj.hexdigest()
                 next_level.append(parent_hash)
-            
+
             self.tree.append(next_level)
             current_level = next_level
-        
+
         # 根哈希是最后一层的唯一节点
         self.root_hash = current_level[0]
         return self.root_hash
-    
+
     def get_proof(self, leaf_index: int) -> List[Dict]:
         """
         获取指定叶子节点的 Merkle Proof（用于验证）
@@ -139,14 +139,14 @@ class MerkleTree:
                 # 当前是左节点，兄弟在右侧
                 sibling_index = current_index + 1
                 if sibling_index < len(level):
-                    proof.append({'hash': level[sibling_index], 'position': 'right'})
+                    proof.append({"hash": level[sibling_index], "position": "right"})
                 else:
                     # 奇数情况，兄弟是自己（已复制）
-                    proof.append({'hash': level[current_index], 'position': 'right'})
+                    proof.append({"hash": level[current_index], "position": "right"})
             else:
                 # 当前是右节点，兄弟在左侧
                 sibling_index = current_index - 1
-                proof.append({'hash': level[sibling_index], 'position': 'left'})
+                proof.append({"hash": level[sibling_index], "position": "left"})
 
             # 移动到上一层
             current_index = current_index // 2
@@ -169,35 +169,35 @@ class MerkleTree:
         current_hash = leaf_hash
 
         for step in proof:
-            sibling_hash = step['hash']
-            position = step['position']
+            sibling_hash = step["hash"]
+            position = step["position"]
 
             # 按照 build() 相同的位置顺序合并：左 + 右
-            if position == 'right':
+            if position == "right":
                 combined = current_hash + sibling_hash
             else:
                 combined = sibling_hash + current_hash
 
             hash_obj = hashlib.new(self.hash_algorithm)
-            hash_obj.update(combined.encode('utf-8'))
+            hash_obj.update(combined.encode("utf-8"))
             current_hash = hash_obj.hexdigest()
 
         return current_hash == root_hash
-    
+
     def get_tree_structure(self) -> Dict:
         """
         获取树结构信息（用于调试和验证）
-        
+
         Returns:
             包含树结构的字典
         """
         return {
-            'algorithm': self.hash_algorithm,
-            'leaf_count': len(self.leaves),
-            'root_hash': self.root_hash,
-            'tree_levels': len(self.tree),
-            'leaves': self.leaves,
-            'tree': self.tree
+            "algorithm": self.hash_algorithm,
+            "leaf_count": len(self.leaves),
+            "root_hash": self.root_hash,
+            "tree_levels": len(self.tree),
+            "leaves": self.leaves,
+            "tree": self.tree,
         }
 
 
@@ -225,8 +225,8 @@ def build_merkle_tree_from_files(
             continue
 
         hash_obj = hashlib.sha256()
-        with open(file_path, 'rb') as f:
-            for chunk in iter(lambda: f.read(4096), b''):
+        with open(file_path, "rb") as f:
+            for chunk in iter(lambda: f.read(4096), b""):
                 hash_obj.update(chunk)
 
         file_hash = hash_obj.hexdigest()

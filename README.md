@@ -12,13 +12,19 @@ Auditable subset of the [Nephele Workshop](https://nephele.arisfusion.com) clien
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10-blue.svg)](https://www.python.org)
-[![Tracks](https://img.shields.io/badge/tracks-v0.3.2--alpha-purple.svg)](https://nephele.arisfusion.com/changelog)
+[![Tracks](https://img.shields.io/badge/tracks-v0.8.1--beta-purple.svg)](https://nephele.arisfusion.com/changelog)
 [![GitHub stars](https://img.shields.io/github/stars/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/stargazers)
 [![GitHub last commit](https://img.shields.io/github/last-commit/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/commits)
 
 [中文文档](README_ZH.md) · [Audit document](https://nephele.arisfusion.com/docs/security/audit)
 
 </div>
+
+## Current snapshot
+
+Target release: **0.8.1-beta (unreleased)**. This snapshot contains copyright-protection changes planned for that release; it does not claim these changes are already present in the 0.8.0-beta.1 installer.
+
+Source revision: `a8f54c25ccb55625735187b7a8ccff340df0ed05`. File mappings and SHA-256 digests are recorded in [SNAPSHOT.json](SNAPSHOT.json). Release status and tags will be updated when the client ships.
 
 ## What this is
 
@@ -28,13 +34,13 @@ The public [Technical Audit Document](https://nephele.arisfusion.com/docs/securi
 
 ## Scope
 
-Only the modules referenced by the audit document are published here.
+The mirror includes audit-referenced modules, their security-critical helpers, and corresponding regression tests.
 
 | Module | Files | Purpose |
 |:---|:---|:---|
-| Digital evidence | `rights/logic.py`, `rights/utils.py`, `rights/tsa_client.py`, `rights/rights_packer.py`, `rights/url_evidence.py` | SHA-256 hashing, Merkle Tree, RFC 3161 TSA client, `.nep` container, URL evidence capture |
+| Digital evidence | `rights/logic.py`, `rights/utils.py`, `rights/tsa_client.py`, `rights/rights_packer.py`, `rights/url_evidence.py`, `rights/certification_manifest.py`, `rights/tsa_verify.py`, `rights/pdf_generator.py` | SHA-256 hashing, Merkle Tree, RFC 3161 TSA client, `.nep` container, URL evidence capture |
 | Browser capture | `browser/session.py` | Playwright session + screenshot helpers used by URL evidence |
-| Watermark | `packer/watermark_protection.py`, `packer/logic.py`, `packer/agent_api.py`, `workers/watermark_worker.py` | Blind watermark embed / extract, fixed-length encoding, round-trip verification |
+| Watermark | `packer/watermark_protection.py`, `packer/logic.py`, `packer/agent_api.py`, `packer/watermark_keys.py`, `workers/watermark_worker.py`, `workers/packer_worker.py` | Authenticated markers, legacy extraction, encrypted key backup/restore, final-file readback |
 | AI metadata detection | `validator/logic.py`, `validator/c2pa_verifier.py`, `workers/ai_detector_worker.py` | EXIF / XMP / C2PA parsing, rule matching, evidence grading |
 
 Out of scope (each has its own threat model, not published here):
@@ -44,9 +50,17 @@ Out of scope (each has its own threat model, not published here):
 - AI agent loop and cloud inference (`core/agent_loop.py`, server side)
 - Updater and SSL pinning (`core/updater.py`, `core/ssl_pinning.py`)
 
+## Security boundaries in this snapshot
+
+- New watermarks carry a random marker ID, a short label, and an HMAC. Legacy text remains readable but is reported as unauthenticated. Key backups are encrypted; restoration merges existing keys.
+- New certifications timestamp the complete manifest digest, binding author declarations, file hashes, and available marker records together. Legacy packages retain their original file protection; author declarations cannot be retroactively bound to the old timestamp.
+- TSA verification checks the CMS signature and chains it to locally trusted roots. Public certificates are included in `resources/tsa_trust.pem`.
+- Marker authentication does not prove originality or author identity, or guarantee extraction after resizing or cropping.
+- `tests/unit/` and `tests/fixtures/tsa/` retain the upstream test paths, with synthetic data and public TSA tokens. They are audit references, not a standalone test package.
+
 ## Versioning
 
-Each tag in this repository corresponds to a Nephele Workshop client release (e.g. `v0.3.2-alpha`). The audit document on the website pins to a specific commit / tag and renders the source from this repository at build time.
+Each tag in this repository corresponds to a Nephele Workshop client release. The audit document on the website pins to a specific commit / tag and renders the source from this repository at build time.
 
 Mapping back to the upstream tree is preserved by directory name:
 
@@ -87,4 +101,5 @@ MIT, see [LICENSE](LICENSE). Free to copy, modify, redistribute. Attribution pre
 
 - [nephele-verify](https://github.com/CreatorAris/nephele-verify) — independent verification page for `.nep` evidence files
 - [nephele-wisp](https://github.com/CreatorAris/nephele-wisp) — browser-side companion (Chrome / Edge extension)
+
 - [nephele-remote](https://github.com/CreatorAris/nephele-remote) — mobile companion (Expo / React Native app)

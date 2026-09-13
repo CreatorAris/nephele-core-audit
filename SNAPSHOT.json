@@ -1,0 +1,157 @@
+{
+  "client_version": "0.8.1-beta",
+  "release_status": "unreleased",
+  "source_revision": "a8f54c25ccb55625735187b7a8ccff340df0ed05",
+  "files": [
+    {
+      "path": "browser/session.py",
+      "source_path": "core/browser/session.py",
+      "sha256": "ff2c6b454f9b9817ade8142e169b24ed8d61098360817ab7373b3b74225def51"
+    },
+    {
+      "path": "packer/agent_api.py",
+      "source_path": "tools/packer/agent_api.py",
+      "sha256": "fe845b15e878867604bec41f5a511125ec0ebab7410a1d7f6ce2626732b0185d"
+    },
+    {
+      "path": "packer/logic.py",
+      "source_path": "tools/packer/logic.py",
+      "sha256": "8e217c8a483ef9c3cef6f48bc6a60f919f632c119d2ae481d8a477bce3388719"
+    },
+    {
+      "path": "packer/watermark_protection.py",
+      "source_path": "tools/packer/watermark_protection.py",
+      "sha256": "0e0e1a1017ab0edc3b990fdb4ad22062910fe086c7ba56f9d2c87aa7b513f606"
+    },
+    {
+      "path": "rights/logic.py",
+      "source_path": "tools/rights/logic.py",
+      "sha256": "bb258d5a2b9430cae724a0278fc662a7e9781b72c154297d0b2f338b5c8cf413"
+    },
+    {
+      "path": "rights/rights_packer.py",
+      "source_path": "tools/rights/rights_packer.py",
+      "sha256": "30f4933ead1c1a0d0a794aef75db570a700f4f02eb978e173c7f76db8da9ec82"
+    },
+    {
+      "path": "rights/tsa_client.py",
+      "source_path": "tools/rights/tsa_client.py",
+      "sha256": "50a139dcae64323f5cf36bc91be9904d9486ab0441b3d7f9f5667330717d171b"
+    },
+    {
+      "path": "rights/url_evidence.py",
+      "source_path": "tools/rights/url_evidence.py",
+      "sha256": "4df2c331493e6f60730098e89d72af5aaaa655b20c4cf958f694068b641ff400"
+    },
+    {
+      "path": "rights/utils.py",
+      "source_path": "tools/rights/utils.py",
+      "sha256": "3b50c2a3da08497178ac3049d178f59a9de61c20c8cba089bd3bc3f785722246"
+    },
+    {
+      "path": "validator/c2pa_verifier.py",
+      "source_path": "tools/validator/c2pa_verifier.py",
+      "sha256": "728472a29c4469cac7ed165b7c9fa48e88820934e7187e0e53324fb2ca5782d2"
+    },
+    {
+      "path": "validator/logic.py",
+      "source_path": "tools/validator/logic.py",
+      "sha256": "71e11179c0169b40b1d95d95b04151cac80b25f7b787ce9d327942fe616f4a80"
+    },
+    {
+      "path": "workers/ai_detector_worker.py",
+      "source_path": "core/workers/ai_detector_worker.py",
+      "sha256": "6c2a8d79b83402467887b01f85a306e04c9133b38d4a677afbbd933471679a37"
+    },
+    {
+      "path": "workers/watermark_worker.py",
+      "source_path": "core/workers/watermark_worker.py",
+      "sha256": "27d715388b03547e66c0008fb5a4a6ccf534226a0eac2225d2a384fd302ad112"
+    },
+    {
+      "path": "packer/watermark_keys.py",
+      "source_path": "tools/packer/watermark_keys.py",
+      "sha256": "949200f9efa34a6c9d0303e2fceae46b7f81d1ab3e690ac6891a792b7722be12"
+    },
+    {
+      "path": "rights/certification_manifest.py",
+      "source_path": "tools/rights/certification_manifest.py",
+      "sha256": "cffe5c28a1ee802f6580a82c42fa0f95472e395fbf5e1e7a68edfa62c9605d41"
+    },
+    {
+      "path": "rights/tsa_verify.py",
+      "source_path": "tools/rights/tsa_verify.py",
+      "sha256": "0de5564de463ef7d3f0c757098b4ec36014555e778fa55bf7726324fa90254cf"
+    },
+    {
+      "path": "rights/pdf_generator.py",
+      "source_path": "tools/rights/pdf_generator.py",
+      "sha256": "4e9d038edbe12311724eebb6e107dd538ca07451287107e33c2d1875df2da1ec"
+    },
+    {
+      "path": "workers/packer_worker.py",
+      "source_path": "core/workers/packer_worker.py",
+      "sha256": "dd073d1665dfc6d313dbe610c04078fb3f01431c311b67ecc2314f18b215bb06"
+    },
+    {
+      "path": "resources/tsa_trust.pem",
+      "source_path": "resources/tsa_trust.pem",
+      "sha256": "fb1e86919a22511dd92e67a61fa16742f17209a4ec79cd2e24e009832c423094"
+    },
+    {
+      "path": "tests/unit/test_watermark_authenticated.py",
+      "source_path": "tests/unit/test_watermark_authenticated.py",
+      "sha256": "74f57483059b937f046ea5fa405f5b5a0b4763ede972e92e5e0be5f85edbb30f"
+    },
+    {
+      "path": "tests/unit/test_watermark_seeds.py",
+      "source_path": "tests/unit/test_watermark_seeds.py",
+      "sha256": "67e05b054697a027a57df6322eebb33f8acbd6bf236b258deaba888c7a47f109"
+    },
+    {
+      "path": "tests/unit/test_rights_manifest_binding.py",
+      "source_path": "tests/unit/test_rights_manifest_binding.py",
+      "sha256": "8144059d4e81d4d351dc6cb63013ca5cd2021a559137d0c6bfc57a2d15159f25"
+    },
+    {
+      "path": "tests/unit/test_tsa_signature_verify.py",
+      "source_path": "tests/unit/test_tsa_signature_verify.py",
+      "sha256": "033c7fb8f0b4d0bde6f1e4cdb71ceae19b847c73319ab6bbfdde79d2645be3d7"
+    },
+    {
+      "path": "tests/unit/test_tsa_verify_tsr.py",
+      "source_path": "tests/unit/test_tsa_verify_tsr.py",
+      "sha256": "554630b0d3adca1d605951be147ced3a68d34f1ecddda799c5fc2d203c0fff89"
+    },
+    {
+      "path": "tests/fixtures/tsa/digicert_embedded.tsr",
+      "source_path": "tests/fixtures/tsa/digicert_embedded.tsr",
+      "sha256": "c3eb0b322a3c9040eedffe091de1052f4058fa302b886bf11f0b6f5ae4c46bc0"
+    },
+    {
+      "path": "tests/fixtures/tsa/digicert_sha256.tsr",
+      "source_path": "tests/fixtures/tsa/digicert_sha256.tsr",
+      "sha256": "07cf1fb998c1e79e05edaa223d189a4b5ebebdaecb5043426d60224f5d36570f"
+    },
+    {
+      "path": "tests/fixtures/tsa/embedded_payload.bin",
+      "source_path": "tests/fixtures/tsa/embedded_payload.bin",
+      "sha256": "3ab1a1dead296fbe50f8f326dcc2c7190aa1b33f4715cbab9a863f7944f5bc58"
+    },
+    {
+      "path": "tests/fixtures/tsa/freetsa_embedded.tsr",
+      "source_path": "tests/fixtures/tsa/freetsa_embedded.tsr",
+      "sha256": "f80041fedee3d4dde83b2bed0d69bd135190a458cbf452a0ea8529eebe9051f5"
+    },
+    {
+      "path": "tests/fixtures/tsa/identrust_embedded.tsr",
+      "source_path": "tests/fixtures/tsa/identrust_embedded.tsr",
+      "sha256": "911f058a2af30d50565857782bb91eee18aaa5ab52a10e10a46922a97f4e916b"
+    },
+    {
+      "path": "tests/fixtures/tsa/signed_payload.json",
+      "source_path": "tests/fixtures/tsa/signed_payload.json",
+      "sha256": "0b23f2c8ab470fc57e108c2f5adba633de817b36ad7a8ba49078287aac85f292"
+    }
+  ]
+}

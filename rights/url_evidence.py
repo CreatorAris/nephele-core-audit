@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from core.build_info import os_release
+
 from .logic import RightsError
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 class URLEvidenceError(RightsError):
     """URL evidence capture error."""
+
     pass
 
 
@@ -71,7 +74,7 @@ class URLEvidenceCapture:
         """Collect local environment info for the evidence record."""
         self._record("Collecting environment info")
         env = {
-            "os": f"{platform.system()} {platform.release()}",
+            "os": f"{platform.system()} {os_release()}",
             "os_version": platform.version(),
             "hostname": platform.node(),
             "python_version": platform.python_version(),
@@ -80,6 +83,7 @@ class URLEvidenceCapture:
         # App version (best-effort)
         try:
             from _version import __version__
+
             env["nephele_version"] = __version__
         except ImportError:
             env["nephele_version"] = "dev"
@@ -129,10 +133,9 @@ class URLEvidenceCapture:
 
             # Also save human-readable PEM
             import base64
+
             pem_data = (
-                "-----BEGIN CERTIFICATE-----\n"
-                + base64.encodebytes(cert_der).decode()
-                + "-----END CERTIFICATE-----\n"
+                "-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(cert_der).decode() + "-----END CERTIFICATE-----\n"
             )
             pem_path = self._output_dir / "server_certificate.pem"
             pem_path.write_text(pem_data, encoding="utf-8")
@@ -147,11 +150,7 @@ class URLEvidenceCapture:
                 "not_before": cert.get("notBefore", ""),
                 "not_after": cert.get("notAfter", ""),
                 "serial_number": cert.get("serialNumber", ""),
-                "san": [
-                    entry[1]
-                    for entry in cert.get("subjectAltName", ())
-                    if entry[0] == "DNS"
-                ],
+                "san": [entry[1] for entry in cert.get("subjectAltName", ()) if entry[0] == "DNS"],
                 "der_path": str(cert_path),
                 "pem_path": str(pem_path),
                 "der_sha256": hashlib.sha256(cert_der).hexdigest(),
@@ -173,6 +172,7 @@ class URLEvidenceCapture:
     def resolve_dns(self, url: str) -> Dict:
         """Resolve the target URL's hostname to IP addresses."""
         from urllib.parse import urlparse
+
         self._record(f"Resolving DNS for: {url}")
 
         parsed = urlparse(url if "://" in url else f"https://{url}")
@@ -193,8 +193,14 @@ class URLEvidenceCapture:
 
     # CAPTCHA / anti-bot keywords in page title
     _CAPTCHA_KEYWORDS = (
-        "验证码", "验证", "captcha", "verify", "challenge",
-        "human verification", "robot", "机器人",
+        "验证码",
+        "验证",
+        "captcha",
+        "verify",
+        "challenge",
+        "human verification",
+        "robot",
+        "机器人",
     )
 
     def _is_captcha_page(self, title: str, url: str) -> bool:
@@ -249,19 +255,27 @@ class URLEvidenceCapture:
             progress_callback(1, total_steps, "Navigating to target URL...")
         self._record(f"Navigating to: {url}")
 
-        nav_result = mgr.navigate(url, wait_until="networkidle", timeout_ms=45000)
+        # wait_until="networkidle" is a trap on modern SPA sites — Pixiv,
+        # Twitter, Weibo etc keep polling background XHR (recommend feed,
+        # heartbeat, ad SDK) so "500ms idle" never fires and we hit timeout
+        # 45s later with nothing captured. Use "domcontentloaded" to confirm
+        # the page reached us, then softly wait for "load" + a short hydration
+        # window so SPA-rendered content has time to paint before we snapshot.
+        nav_result = mgr.navigate(url, wait_until="domcontentloaded", timeout_ms=30000)
         if not nav_result.get("success"):
             raise URLEvidenceError(f"Navigation failed: {nav_result.get('message')}")
+        mgr.wait_for_load_state("load", timeout_ms=10000)
+        try:
+            mgr._run(mgr._page.wait_for_timeout(2500))
+        except Exception:
+            pass
 
         page_title = nav_result.get("title", "")
         final_url = nav_result.get("url", url)
         self._record(f"Page loaded: {page_title} ({final_url})")
 
         # Detect CAPTCHA / login wall → switch to visible mode for user to solve
-        needs_interaction = (
-            nav_result.get("login_required", False)
-            or self._is_captcha_page(page_title, final_url)
-        )
+        needs_interaction = nav_result.get("login_required", False) or self._is_captcha_page(page_title, final_url)
 
         if needs_interaction:
             self._record(f"CAPTCHA/login wall detected: {page_title}")
@@ -275,8 +289,10 @@ class URLEvidenceCapture:
             if not mgr.ensure_browser(headless=False):
                 raise URLEvidenceError("Failed to open visible browser")
 
-            # Navigate again in visible mode
-            nav_result = mgr.navigate(url, wait_until="networkidle", timeout_ms=45000)
+            # Navigate again in visible mode (same wait strategy as headless;
+            # see comment above for why networkidle is unsafe on SPAs)
+            nav_result = mgr.navigate(url, wait_until="domcontentloaded", timeout_ms=30000)
+            mgr.wait_for_load_state("load", timeout_ms=10000)
             page_title = nav_result.get("title", "")
             final_url = nav_result.get("url", url)
 
@@ -286,6 +302,7 @@ class URLEvidenceCapture:
             self._record("Waiting for user to solve CAPTCHA...")
 
             import time
+
             max_wait = 120  # 2 minutes
             poll_interval = 2
             waited = 0
@@ -307,15 +324,19 @@ class URLEvidenceCapture:
                 if progress_callback:
                     remaining = max_wait - waited
                     progress_callback(
-                        1, total_steps,
+                        1,
+                        total_steps,
                         f"Waiting for CAPTCHA... ({remaining}s remaining)",
                     )
             else:
                 self._record("CAPTCHA wait timeout, capturing current page state")
 
-            # Wait for page to fully load after CAPTCHA
+            # Wait for page to fully load after CAPTCHA. Same SPA caveat —
+            # use "load" not "networkidle" so we don't burn 15s on idle that
+            # never arrives.
             try:
-                mgr._run(mgr._page.wait_for_load_state("networkidle", timeout=15000))
+                mgr._run(mgr._page.wait_for_load_state("load", timeout=10000))
+                mgr._run(mgr._page.wait_for_timeout(1500))
             except Exception:
                 pass
 
@@ -336,7 +357,8 @@ class URLEvidenceCapture:
         # Capture HTTP response headers from the main page
         # These are server-asserted values (Date, Server, ETag) that can't be forged locally
         try:
-            response_headers = mgr._run(mgr._page.evaluate("""
+            response_headers = mgr._run(
+                mgr._page.evaluate("""
                 () => {
                     // performance API gives response headers for the main document
                     const entries = performance.getEntriesByType("navigation");
@@ -350,7 +372,8 @@ class URLEvidenceCapture:
                     }
                     return {};
                 }
-            """))
+            """)
+            )
         except Exception:
             response_headers = {}
 
@@ -361,14 +384,20 @@ class URLEvidenceCapture:
                 raw_headers = head_resp.headers
                 # Keep only forensically relevant headers
                 relevant_keys = {
-                    "date", "server", "etag", "last-modified", "content-type",
-                    "x-powered-by", "x-request-id", "x-cache", "cf-ray",
-                    "x-served-by", "age", "via",
+                    "date",
+                    "server",
+                    "etag",
+                    "last-modified",
+                    "content-type",
+                    "x-powered-by",
+                    "x-request-id",
+                    "x-cache",
+                    "cf-ray",
+                    "x-served-by",
+                    "age",
+                    "via",
                 }
-                server_headers = {
-                    k: v for k, v in raw_headers.items()
-                    if k.lower() in relevant_keys
-                }
+                server_headers = {k: v for k, v in raw_headers.items() if k.lower() in relevant_keys}
                 response_headers["server_headers"] = server_headers
                 self._record(f"HTTP response headers captured: {list(server_headers.keys())}")
         except Exception as e:
@@ -385,13 +414,66 @@ class URLEvidenceCapture:
             except Exception as e:
                 self._record(f"Failed to save response headers: {e}")
 
-        # Step 3b: Full-page screenshot
+        # Step 3a-bis: Force lazy-loaded content to render before snapshot.
+        # Pixiv/Twitter/Weibo all gate below-fold images on IntersectionObserver,
+        # so the screenshot/PDF/extract_images steps would otherwise capture
+        # blank placeholder boxes for anything outside the initial viewport.
+        # Auto-scroll to bottom (handling dynamic height growth from feeds),
+        # then wait for every <img> to finish loading, then return to top.
+        try:
+            mgr._run(
+                mgr._page.evaluate("""
+                () => new Promise((resolve) => {
+                    let lastHeight = 0;
+                    let stableCount = 0;
+                    const tick = setInterval(() => {
+                        const h = document.body.scrollHeight;
+                        window.scrollTo(0, h);
+                        if (h === lastHeight) {
+                            stableCount++;
+                            if (stableCount >= 2) { clearInterval(tick); resolve(); }
+                        } else {
+                            stableCount = 0;
+                            lastHeight = h;
+                        }
+                    }, 400);
+                    setTimeout(() => { clearInterval(tick); resolve(); }, 8000);
+                })
+            """)
+            )
+            # Wait for every <img> to actually finish (or fail) loading.
+            # wait_for_timeout was unreliable — by the time PDF/screenshot ran,
+            # IntersectionObserver had fired but most images were still in
+            # flight, leaving blank placeholders in the output.
+            mgr._run(
+                mgr._page.evaluate("""
+                () => Promise.race([
+                    Promise.all(
+                        Array.from(document.images)
+                            .filter(img => !img.complete)
+                            .map(img => new Promise(r => {
+                                img.addEventListener('load', r, { once: true });
+                                img.addEventListener('error', r, { once: true });
+                            }))
+                    ),
+                    new Promise(r => setTimeout(r, 12000))  // overall safety cap
+                ])
+            """)
+            )
+            mgr._run(mgr._page.evaluate("window.scrollTo(0, 0)"))
+            mgr._run(mgr._page.wait_for_timeout(500))  # let scroll settle
+            self._record("Lazy-load triggered via auto-scroll, all images settled")
+        except Exception as e:
+            self._record(f"Auto-scroll soft-fail (non-fatal): {e}")
+
+        # Step 3b: Full-page screenshot — full_page=True so the whole scroll
+        # height is captured, not just the initial viewport.
         if progress_callback:
             progress_callback(2, total_steps, "Taking screenshot...")
         self._record("Taking full-page screenshot")
 
         screenshot_path = self._output_dir / "screenshot.png"
-        ss_result = mgr.screenshot(str(screenshot_path))
+        ss_result = mgr.screenshot(str(screenshot_path), full_page=True)
         if ss_result.get("success"):
             artifacts["screenshot_path"] = str(screenshot_path)
             self._record(f"Screenshot saved: {screenshot_path.name}")
@@ -451,11 +533,14 @@ class URLEvidenceCapture:
                     if src.exists():
                         dest = images_dir / f"img_{idx:03d}{src.suffix}"
                         import shutil
+
                         shutil.copy2(str(src), str(dest))
-                        downloaded_images.append({
-                            "original_url": img_url,
-                            "local_path": str(dest),
-                        })
+                        downloaded_images.append(
+                            {
+                                "original_url": img_url,
+                                "local_path": str(dest),
+                            }
+                        )
                 except Exception as e:
                     logger.debug("Failed to copy image %s: %s", img_url[:60], e)
 
@@ -522,6 +607,7 @@ class URLEvidenceCapture:
             # Compute perceptual hash (best-effort)
             try:
                 from .fingerprint import compute_fingerprint
+
                 fp = compute_fingerprint(p, file_sha256=entry["sha256"])
                 entry["phash"] = fp.phash
                 entry["dhash"] = fp.dhash
@@ -564,25 +650,33 @@ class URLEvidenceCapture:
             "server_response_headers": artifacts.get("response_headers", {}),
             "captcha_encountered": artifacts.get("captcha_encountered", False),
             "files": [],
-            "disclaimer": (
-                "本取证数据由 Nephele Workshop 自动化采集，仅供参考。"
-                "证据效力以司法机关认定为准。"
-            ),
+            "disclaimer": ("本取证数据由 Nephele Workshop 自动化采集，仅供参考。证据效力以司法机关认定为准。"),
         }
 
         for rel_path, info in file_hashes.items():
             entry = {"filename": rel_path, **info}
             manifest["files"].append(entry)
 
-        # Compute manifest's own hash (excluding manifest_sha256 field itself)
-        # Verification procedure: remove "manifest_sha256" key, json.dumps with
-        # sort_keys=True + ensure_ascii=False, then SHA-256 the UTF-8 bytes.
-        manifest_json = json.dumps(manifest, ensure_ascii=False, sort_keys=True, default=str)
+        # Compute manifest's own hash (excluding manifest_sha256 field itself).
+        # Verification procedure: remove "manifest_sha256" + "manifest_sha256_note"
+        # keys, json.dumps with separators=(",",":") + sort_keys=True +
+        # ensure_ascii=False, SHA-256 the UTF-8 bytes. The compact separators
+        # (no whitespace) MUST match deploy/verify/index.html's jsonStringifySorted
+        # — Python's default separators add ", " / ": " spaces and the hashes
+        # diverge from the JS verifier's zero-space output.
+        manifest_json = json.dumps(
+            manifest,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
         manifest_sha256 = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
         manifest["manifest_sha256"] = manifest_sha256
         manifest["manifest_sha256_note"] = (
             "To verify: remove 'manifest_sha256' and 'manifest_sha256_note' keys, "
-            "json.dumps(sort_keys=True, ensure_ascii=False), SHA-256 the UTF-8 bytes."
+            "json.dumps(sort_keys=True, ensure_ascii=False, separators=(',', ':')), "
+            "SHA-256 the UTF-8 bytes."
         )
 
         # Write manifest to disk.
@@ -613,6 +707,7 @@ class URLEvidenceCapture:
 
         try:
             from .tsa_client import TSAClient
+
             client = TSAClient(
                 provider=self._tsa_provider,
                 timeout=self._tsa_timeout,
@@ -830,6 +925,7 @@ class URLEvidenceCapture:
 
 # ===== Convenience function =====
 
+
 def capture_url_evidence(
     url: str,
     output_dir: Optional[Path] = None,
@@ -852,6 +948,7 @@ def capture_url_evidence(
     """
     if output_dir is None:
         from urllib.parse import urlparse
+
         parsed = urlparse(url if "://" in url else f"https://{url}")
         hostname = (parsed.hostname or "unknown").replace(".", "_")
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")

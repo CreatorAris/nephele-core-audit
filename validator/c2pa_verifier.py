@@ -9,9 +9,13 @@ the official C2PA SDK and asks the SDK to verify the manifest/signature chain.
 from __future__ import annotations
 
 import json
+import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
+
+logger = logging.getLogger(__name__)
 
 
 AI_DIGITAL_SOURCE_MARKERS = {
@@ -29,6 +33,21 @@ AI_DIGITAL_SOURCE_MARKERS = {
     "stable diffusion",
 }
 
+# IPTC DigitalSourceType values that declare a NON-AI origin: camera/phone
+# capture, film scan, or human-made digital art. The inverse of the AI markers
+# — lets the validator say "declares camera/human-made" instead of only the
+# absence-based "no AI marker found". Matched as lowercased substrings against
+# manifest text, same as the AI markers; kept to specific camelCase-derived
+# tokens to avoid false positives from generic words like "print".
+HUMAN_SOURCE_MARKERS = {
+    "digitalcapture",  # photo from a digital camera / phone
+    "computationalcapture",  # multi-frame computational capture (phone HDR etc.)
+    "digitalart",  # human-made with digital tools (IPTC, retired)
+    "digitalcreation",  # replaces the retired digitalArt
+    "negativefilm",
+    "positivefilm",
+}
+
 
 @dataclass
 class C2PAVerificationResult:
@@ -44,7 +63,10 @@ class C2PAVerificationResult:
     embedded: bool | None = None
     remote_url: str | None = None
     ai_markers: list[str] = field(default_factory=list)
+    provenance_markers: list[str] = field(default_factory=list)
     claim_generator: str = ""
+    author: str = ""  # creator/author asserted in the manifest
+    copyright: str = ""  # rights / copyright asserted in the manifest
     error: str = ""
     asset_format: str = ""
     extension_mismatch: bool = False
@@ -53,6 +75,13 @@ class C2PAVerificationResult:
     @property
     def ai_generated(self) -> bool:
         return bool(self.ai_markers)
+
+    @property
+    def declares_human_origin(self) -> bool:
+        """Manifest positively declares a camera/film/human-made source and
+        carries no AI marker. A *positive* signal, unlike the absence of an AI
+        marker (which proves nothing — credentials are easily stripped)."""
+        return bool(self.provenance_markers) and not self.ai_markers
 
     def evidence_summary(self) -> str:
         if not self.has_manifest:
@@ -76,6 +105,8 @@ class C2PAVerificationResult:
             parts.append(f"claim_generator={self.claim_generator}")
         if self.ai_markers:
             parts.append("ai_markers=" + ",".join(self.ai_markers[:4]))
+        if self.provenance_markers:
+            parts.append("source_markers=" + ",".join(self.provenance_markers[:4]))
         if self.validation_issues:
             parts.append("validation_issues=" + ",".join(self.validation_issues[:4]))
         if self.remote_url:
@@ -97,16 +128,61 @@ def _iter_strings(value: Any) -> Iterable[str]:
             yield from _iter_strings(item)
 
 
-def _find_ai_markers(manifest_store: dict[str, Any]) -> list[str]:
+def _find_markers(manifest_store: dict[str, Any], markers: set[str]) -> list[str]:
     found: list[str] = []
     seen = set()
     for text in _iter_strings(manifest_store):
         lowered = text.lower()
-        for marker in AI_DIGITAL_SOURCE_MARKERS:
+        for marker in markers:
             if marker in lowered and marker not in seen:
                 seen.add(marker)
                 found.append(marker)
     return found
+
+
+def _find_ai_markers(manifest_store: dict[str, Any]) -> list[str]:
+    return _find_markers(manifest_store, AI_DIGITAL_SOURCE_MARKERS)
+
+
+def _extract_author_copyright(active_manifest: dict[str, Any] | None) -> tuple[str, str]:
+    """Pull creator/author + copyright from a manifest's assertions.
+
+    Author: schema.org CreativeWork `author[].name` or a CAWG identity name.
+    Copyright: a `dc.rights` / `*.rights` assertion or copyrightNotice field.
+    Best-effort across assertion shapes; returns ("", "") when absent.
+    """
+    if not isinstance(active_manifest, dict):
+        return "", ""
+    author = ""
+    copyright_ = ""
+    assertions = active_manifest.get("assertions")
+    items = assertions if isinstance(assertions, list) else []
+    for a in items:
+        if not isinstance(a, dict):
+            continue
+        label = str(a.get("label", "")).lower()
+        data = a.get("data") if isinstance(a.get("data"), dict) else {}
+        if not author and ("creativework" in label or "schema-org" in label):
+            au = data.get("author")
+            if isinstance(au, list) and au:
+                first = au[0]
+                if isinstance(first, dict):
+                    author = str(first.get("name") or first.get("@id") or "")
+                elif isinstance(first, str):
+                    author = first
+            elif isinstance(au, str):
+                author = au
+        if not copyright_:
+            for k in ("dc:rights", "rights", "copyrightNotice", "copyright"):
+                v = data.get(k)
+                if isinstance(v, str) and v.strip():
+                    copyright_ = v.strip()
+                    break
+        if not author and "cawg.identity" in label:
+            nm = data.get("name") or data.get("display_name")
+            if isinstance(nm, str):
+                author = nm
+    return author[:120], copyright_[:200]
 
 
 def _extract_claim_generator(active_manifest: dict[str, Any] | None) -> str:
@@ -251,9 +327,58 @@ def _collect_validation_issues(validation_results: dict[str, Any] | None) -> lis
     return issues
 
 
-def _verification_flags(validation_state: str, validation_results: dict[str, Any] | None) -> tuple[bool | None, bool | None]:
+def _verification_flags(
+    validation_state: str, validation_results: dict[str, Any] | None
+) -> tuple[bool | None, bool | None]:
+    # Judge the ACTIVE manifest's own signature from its explicit success/failure
+    # code lists — NOT the aggregate validation_state, which folds in the entire
+    # provenance chain. A signed asset whose own signature is valid + trusted can
+    # still report validation_state="Invalid" purely because a deep ancestor
+    # ingredient is malformed (e.g. Gemini edit chains:
+    # "assertion.ingredient.malformed" lives in ingredientDeltas, not the active
+    # manifest). That is a chain-completeness nit, not a broken signature on the
+    # asset in front of the user, and must not read as "签名无效".
+    active = _active_manifest_results(validation_results)
+    if isinstance(active, dict) and (active.get("success") or active.get("failure")):
+        success = {str(s.get("code", "")) for s in active.get("success", []) if isinstance(s, dict)}
+        failure = {str(s.get("code", "")) for s in active.get("failure", []) if isinstance(s, dict)}
+        # A failure on the active manifest's signature / data hash / assertion
+        # hashes = the asset itself was tampered with or can't be verified.
+        # (Cert trust is handled separately — an untrusted root is "valid but
+        # untrusted", not a broken signature.)
+        sig_broken = any(
+            any(tok in code for tok in ("claimSignature", "dataHash", "boxesHash", "hashedURI")) for code in failure
+        )
+        # The hard binding is either a data hash (byte ranges) or a boxes hash
+        # (box-based formats like PNG/JPEG) — accept whichever the producer used.
+        hash_ok = "assertion.dataHash.match" in success or "assertion.boxesHash.match" in success
+        sig_ok = "claimSignature.validated" in success and hash_ok
+        if sig_broken:
+            verified: bool | None = False
+        elif sig_ok:
+            verified = True
+        else:
+            verified = None
+        if verified is True:
+            trusted: bool | None = "signingCredential.trusted" in success
+        elif verified is False:
+            trusted = False
+        else:
+            trusted = None
+        return verified, trusted
+
+    # Fallback 1: no per-manifest results — trust the SDK's aggregate state.
+    # ("invalid" checked first since it contains the substring "valid".)
     state = (validation_state or "").lower()
-    active_results = _active_manifest_results(validation_results) or validation_results
+    if "invalid" in state:
+        return False, False
+    if "trusted" in state and "untrusted" not in state:
+        return True, True
+    if "valid" in state:
+        return True, False
+
+    # Fallback 2 (oldest SDK builds, no state at all): the historical scan.
+    active_results = validation_results
     has_failure = _contains_failure(active_results) if active_results else False
     has_non_trust_failure = _contains_non_trust_failure(active_results) if active_results else False
     has_trust_failure = _contains_trust_failure(active_results) if active_results else False
@@ -289,20 +414,95 @@ def _read_json(reader: Any) -> dict[str, Any]:
     return json.loads(raw)
 
 
+_TRUST_ANCHORS_PEM: str | None = None  # cached read of the bundled trust lists
+
+# Anchor bundles, concatenated in order. The SDK takes ONE PEM blob and uses it
+# for claim-signing certs AND timestamp certs alike, so all three go in together.
+#   C2PA-TRUST-LIST     — official conformance list (claim signing roots/ICAs)
+#   C2PA-TSA-TRUST-LIST — official list of conformant timestamp authorities.
+#                         Without it every RFC3161 timestamp, Google's and Adobe's
+#                         included, reads back as timeStamp.untrusted.
+#   NEPHELE-TRUST-LIST  — our own stage-0 root + the TSA root we sign against.
+# Source of the first two: github.com/c2pa-org/conformance-public trust-list/
+_TRUST_LIST_FILES = (
+    "C2PA-TRUST-LIST.pem",
+    "C2PA-TSA-TRUST-LIST.pem",
+    "NEPHELE-TRUST-LIST.pem",
+)
+
+
+def _trust_anchors_pem() -> str:
+    """Every trust anchor we ship, as one PEM bundle.
+
+    WHY THIS MATTERS: the C2PA SDK only validates *integrity* by default — with
+    no trust anchors configured, every signature (even Google / Adobe / OpenAI)
+    reports `signingCredential.untrusted`. Loading the conformance trust lists
+    lets the cert chain validate back to a trusted root. Bundled offline
+    (assets/c2pa/) so verification never depends on the network.
+    """
+    global _TRUST_ANCHORS_PEM
+    if _TRUST_ANCHORS_PEM is not None:
+        return _TRUST_ANCHORS_PEM
+    import sys
+
+    roots = [
+        os.path.dirname(sys.executable),  # frozen build
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."),  # dev
+    ]
+    chunks: list[str] = []
+    for name in _TRUST_LIST_FILES:
+        for root in roots:
+            cand = os.path.join(root, "assets", "c2pa", name)
+            try:
+                if os.path.isfile(cand):
+                    with open(cand, "r", encoding="utf-8") as f:
+                        chunks.append(f.read())
+                    break
+            except OSError:
+                continue
+        else:
+            logger.warning("C2PA trust list %s not found", name)
+    if not chunks:
+        logger.warning("no C2PA trust anchors found — signatures will read as untrusted")
+    _TRUST_ANCHORS_PEM = "\n".join(chunks)
+    return _TRUST_ANCHORS_PEM
+
+
 def _make_context(c2pa_module: Any) -> Any:
-    settings = {
+    settings: dict[str, Any] = {
         "verify": {
             "verify_after_reading": True,
             "verify_trust": True,
             "verify_timestamp_trust": True,
-            "ocsp_fetch": True,
-            "remote_manifest_fetch": True,
+            # No network during verification. OCSP revocation fetch is the big
+            # cost — a Gemini edit chain (many nested certs + TSAs) spends ~5s on
+            # per-cert OCSP round-trips. We only need "is this AI + does the
+            # cert chain to a trusted root", both of which are local; revocation
+            # is an edge case not worth seconds per file in a bulk library scan.
+            # remote_manifest_fetch off also avoids fetching from a URL in the
+            # file (slow + an SSRF-shaped surface). All known generators embed.
+            "ocsp_fetch": False,
+            "remote_manifest_fetch": False,
         },
         "trust": {
             "verify_trust_list": True,
         },
     }
+    # Provide the actual trust anchors — without these, verify_trust is a no-op
+    # and every signed manifest reads as untrusted.
+    anchors = _trust_anchors_pem()
+    if anchors:
+        settings["trust"]["trust_anchors"] = anchors
+
+    # 0.32.x: Settings.from_dict(...) → Context(settings). Older builds exposed
+    # Context.from_dict / load_settings — keep those as fallbacks.
+    settings_cls = getattr(c2pa_module, "Settings", None)
     context_cls = getattr(c2pa_module, "Context", None)
+    if settings_cls and context_cls and hasattr(settings_cls, "from_dict"):
+        try:
+            return context_cls(settings_cls.from_dict(settings))
+        except Exception as e:
+            logger.debug("c2pa Settings/Context init failed, falling back: %s", e)
     if context_cls and hasattr(context_cls, "from_dict"):
         return context_cls.from_dict(settings)
     if hasattr(c2pa_module, "load_settings"):
@@ -380,9 +580,170 @@ def verify_c2pa_file(image_path: str | Path) -> C2PAVerificationResult:
         )
         result.validation_issues = _collect_validation_issues(result.validation_results)
         result.ai_markers = _find_ai_markers(result.manifest_store or {})
+        result.provenance_markers = _find_markers(result.manifest_store or {}, HUMAN_SOURCE_MARKERS)
         result.claim_generator = _extract_claim_generator(result.active_manifest)
+        result.author, result.copyright = _extract_author_copyright(result.active_manifest)
         return result
 
     except Exception as exc:
         result.error = str(exc)
         return result
+
+
+def _detail_actions(active_manifest: dict[str, Any]) -> dict[str, Any]:
+    """Pull the c2pa.actions assertion into display tokens. Handles both the
+    OpenAI shape (c2pa.created + softwareAgent + digitalSourceType on the create
+    action) and the Google/Gemini shape (opened → edited → converted, with the
+    digitalSourceType + watermark info living on the edit actions' description).
+
+    Returns the action chain, the generating tool (softwareAgent, if any), the
+    strongest IPTC digitalSourceType seen, the creation date, and whether any
+    (visible or imperceptible/SynthID) watermark was applied."""
+    out: dict[str, Any] = {
+        "actions": [],
+        "tool": "",
+        "sourceType": "",
+        "created": "",
+        "watermarked": False,
+    }
+    # Prefer the most AI-specific source type when several actions carry one.
+    src_rank = {
+        "trainedalgorithmicmedia": 3,
+        "compositewithtrainedalgorithmicmedia": 2,
+        "algorithmicmedia": 1,
+    }
+    best_rank = -1
+    for a in active_manifest.get("assertions", []):
+        if not isinstance(a, dict) or not str(a.get("label", "")).startswith("c2pa.actions"):
+            continue
+        data = a.get("data") if isinstance(a.get("data"), dict) else {}
+        for ac in data.get("actions", []):
+            if not isinstance(ac, dict):
+                continue
+            name = str(ac.get("action", "")).replace("c2pa.", "")
+            if name:
+                out["actions"].append(name)
+            desc = str(ac.get("description", "")).lower()
+            # Watermark may be an action name (OpenAI: watermarked.unbound) or
+            # only described in an edit action (Gemini: "Added imperceptible
+            # SynthID watermark" / "Added visible watermark").
+            if "watermark" in name or "watermark" in desc or "synthid" in desc:
+                out["watermarked"] = True
+            sa = ac.get("softwareAgent")
+            if not out["tool"] and isinstance(sa, dict):
+                nm, ver = sa.get("name", ""), sa.get("version", "")
+                out["tool"] = (f"{nm} {ver}".strip()) if nm else ""
+            dst = ac.get("digitalSourceType")
+            if isinstance(dst, str) and dst:
+                seg = dst.rstrip("/").rsplit("/", 1)[-1]  # last path segment
+                rank = src_rank.get(seg.lower(), 0)
+                if rank > best_rank:
+                    best_rank = rank
+                    out["sourceType"] = seg
+            if not out["created"] and ac.get("action") == "c2pa.created":
+                out["created"] = str(ac.get("when", ""))[:10]  # YYYY-MM-DD
+    return out
+
+
+def _detail_trust_root(active_manifest: dict[str, Any]) -> str:
+    """Best-effort root-CA name from the OCSP responses embedded in the
+    c2pa.certificate-status assertion (the cert whose CN names the root).
+    Returns "" when cryptography is unavailable or nothing matches."""
+    try:
+        import base64
+
+        from cryptography.x509 import ocsp
+        from cryptography.x509.oid import NameOID
+    except Exception:  # noqa: swallow
+        return ""
+
+    def _tidy(cn: str) -> str:
+        # "SSL.com-C2PA-Root-2025-RSA - b3" → "SSL.com C2PA Root 2025 RSA"
+        return cn.split(" - ")[0].replace("-", " ").strip()
+
+    self_signed: list[str] = []
+    by_name: list[str] = []
+    try:
+        for a in active_manifest.get("assertions", []):
+            if not isinstance(a, dict) or a.get("label") != "c2pa.certificate-status":
+                continue
+            data = a.get("data") if isinstance(a.get("data"), dict) else {}
+            for b64 in data.get("ocspVals", []):
+                try:
+                    resp = ocsp.load_der_ocsp_response(base64.b64decode(b64))
+                    for cert in resp.certificates:
+                        vals = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+                        cn = vals[0].value if vals else ""
+                        if not cn or "responder" in cn.lower():
+                            continue  # OCSP responder cert, not a CA root
+                        # A root CA is self-issued (subject == issuer) — the
+                        # definitive signal; CN containing "root" is the backup.
+                        if cert.subject == cert.issuer:
+                            self_signed.append(cn)
+                        elif "root" in cn.lower():
+                            by_name.append(cn)
+                except Exception:  # noqa: swallow
+                    continue
+    except Exception:  # noqa: swallow
+        return ""
+    if self_signed:
+        return _tidy(self_signed[0])
+    if by_name:
+        return _tidy(by_name[0])
+    return ""
+
+
+def build_c2pa_detail(result: "C2PAVerificationResult") -> dict[str, Any] | None:
+    """Flatten a verified manifest into display-ready tokens for the inspector /
+    validator UI. Raw tokens only (sourceType / action names kept verbatim) —
+    the QML layer maps them to localized labels. Returns None when there is no
+    manifest to show."""
+    if not result.has_manifest or not isinstance(result.active_manifest, dict):
+        return None
+    am = result.active_manifest
+    si = am.get("signature_info") if isinstance(am.get("signature_info"), dict) else {}
+    acts = _detail_actions(am)
+    vr = (result.validation_results or {}).get("activeManifest", {})
+    info_codes = [str(s.get("code", "")) for s in vr.get("informational", []) if isinstance(s, dict)]
+    # Drop an ugly duplicated build-version suffix (Gemini: "Google C2PA Core
+    # Generator Library 851976026:851976026") while keeping real versions ("2.0").
+    generator = result.claim_generator or ""
+    gparts = generator.rsplit(" ", 1)
+    if len(gparts) == 2 and ":" in gparts[1]:
+        halves = gparts[1].split(":")
+        # Only strip a duplicated all-digits build number (Gemini "N:N"), never a
+        # real version like "2:3".
+        if len(set(halves)) == 1 and halves[0].isdigit():
+            generator = gparts[0]
+    # Creation date: OpenAI stamps c2pa.created; Gemini has no created action, so
+    # fall back to the signature time (when the service signed the asset).
+    created = acts["created"] or str(si.get("time", ""))[:10]
+    return {
+        "trustState": result.validation_state,
+        "trusted": result.trusted,
+        "verified": result.verified,
+        # AI verdict from the whole-store marker scan (catches trainedAlgorithmic
+        # / SynthID in ingredients), not just this manifest's top-level action.
+        "aiGenerated": result.ai_generated,
+        "generator": generator,
+        "tool": acts["tool"],
+        "sourceType": acts["sourceType"],
+        "created": created,
+        "actions": acts["actions"],
+        "watermarked": acts["watermarked"],
+        "issuer": str(si.get("issuer", "")),
+        "commonName": str(si.get("common_name", "")),
+        "alg": str(si.get("alg", "")),
+        "signedTime": str(si.get("time", "")),
+        "certSerial": str(si.get("cert_serial_number", "")),
+        "trustRoot": _detail_trust_root(am),
+        "timestampUntrusted": any("timestamp.untrusted" in c.lower() for c in info_codes),
+        "author": result.author,
+        "copyright": result.copyright,
+    }
+
+
+def extract_c2pa_detail(image_path: str | Path) -> dict[str, Any] | None:
+    """Convenience: verify + flatten in one call (used by the bridge for the
+    resource inspector). Returns None when the file carries no manifest."""
+    return build_c2pa_detail(verify_c2pa_file(image_path))
