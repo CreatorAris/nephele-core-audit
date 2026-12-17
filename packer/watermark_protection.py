@@ -133,6 +133,11 @@ def _capacity(image: Image.Image) -> int:
     return ((image.width + 1) // 8) * ((image.height + 1) // 8)
 
 
+def _rgb_icc_profile(image: Image.Image) -> bytes | None:
+    profile = image.info.get("icc_profile")
+    return profile if profile and profile[16:20] == b"RGB " else None
+
+
 class WatermarkEngine:
     def embed(self, image: Image.Image, text: str) -> Image.Image:
         """Authenticate the quantized pixels; never return an unmarked fallback."""
@@ -155,6 +160,9 @@ class WatermarkEngine:
             recovered = _bits_to_bytes(_extract_bits(result, key, _V2_BITS))
             if not hmac.compare_digest(recovered, payload):
                 raise WatermarkError("隐形水印回读校验失败，图片未导出")
+            profile = _rgb_icc_profile(image)
+            if profile:
+                result.info["icc_profile"] = profile
             result.info["nephele_watermark"] = {"payload": payload, "key": key}
             return result
         except WatermarkError:
@@ -240,7 +248,7 @@ def save_with_watermark(image: Image.Image, output_path: str) -> bool:
             dir=target.parent, prefix=".watermark-", suffix=".png", delete=False
         ) as stream:
             staging = Path(stream.name)
-            image.save(stream, format="PNG")
+            image.save(stream, format="PNG", icc_profile=_rgb_icc_profile(image))
             stream.flush()
             os.fsync(stream.fileno())
         expected = image.info.get("nephele_watermark")

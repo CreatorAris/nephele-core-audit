@@ -42,6 +42,39 @@ def test_authenticated_cjk_export_and_record(tmp_path):
     }
 
 
+def test_invisible_export_preserves_embedded_icc_profile(tmp_path):
+    from PIL import ImageCms
+
+    source = tmp_path / "带色彩配置原稿.png"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    original = image()
+    original.save(source, icc_profile=profile)
+    _, outputs = DeliveryPacker(protection_level="invisible", copyright_info="画师(主号)").process_image(
+        source, output_dir=tmp_path / "发布图"
+    )
+    with Image.open(outputs["output"]) as saved:
+        assert saved.info["icc_profile"] == profile
+        assert wm.inspect_watermark(saved)["status"] == "verified"
+
+
+@pytest.mark.parametrize("invisible", [False, True])
+def test_rgb_export_does_not_reuse_a_cmyk_profile(tmp_path, invisible):
+    from PIL import ImageCms
+
+    original = image()
+    profile = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    profile[16:20] = b"CMYK"
+    original.info["icc_profile"] = bytes(profile)
+    marked = wm.protect_image(original, "invisible", "画师") if invisible else original
+    destination = tmp_path / "转换后作品.png"
+    wm.save_with_watermark(marked, str(destination))
+    with Image.open(destination) as saved:
+        assert saved.mode == "RGB"
+        assert not saved.info.get("icc_profile")
+        if invisible:
+            assert wm.inspect_watermark(saved)["status"] == "verified"
+
+
 def test_payload_tamper_wrong_key_and_random_id():
     key = keys.load_store(create=True)["keys"][0]
     payload = wm._make_payload("ARIS2026", key)
