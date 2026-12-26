@@ -1,9 +1,9 @@
 {
-  "client_version": "0.9.4-beta.1",
+  "client_version": "0.9.5-beta",
   "release_status": "released",
-  "release_tag": "v0.9.4-beta.1",
-  "release_revision": "ccc8b70a830407a159dd15fd3bc7ecba5028d734",
-  "source_revision": "8f625b162847991956996e53322ce00f22e192ff",
+  "release_tag": "v0.9.5-beta",
+  "release_revision": "0c5b7f3209fa1d01e6f4e47e66265b0737d92b42",
+  "source_revision": "39b56b7ff7fce46875c4ac08e74fadd1ce35971f",
   "files": [
     {
       "path": "rights/logic.py",
@@ -58,7 +58,7 @@
     {
       "path": "process_recorder/archive.py",
       "source_path": "tools/process_recorder/archive.py",
-      "sha256": "042877a4323d68e152dcd72f9aa402ce2286284d5daf3fc76286c77681c5d1b7"
+      "sha256": "57fbe70cd403bd83a64218c5042cfc9cfaaeebfc48df56d0be57b82b9943ba86"
     },
     {
       "path": "process_recorder/verify.py",
@@ -128,7 +128,7 @@
     {
       "path": "tests/unit/test_rights_manifest_binding.py",
       "source_path": "tests/unit/test_rights_manifest_binding.py",
-      "sha256": "8144059d4e81d4d351dc6cb63013ca5cd2021a559137d0c6bfc57a2d15159f25"
+      "sha256": "9c97f7025fef7ccf99b553eb0da51d0baf7f909b24935577625454cd8ee4a226"
     },
     {
       "path": "tests/unit/test_tsa_signature_verify.py",

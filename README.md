@@ -12,7 +12,7 @@ Auditable subset of the [Nephele Workshop](https://nephele.arisfusion.com) clien
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10-blue.svg)](https://www.python.org)
-[![Tracks](https://img.shields.io/badge/tracks-v0.9.4--beta.1-purple.svg)](https://nephele.arisfusion.com/changelog)
+[![Tracks](https://img.shields.io/badge/tracks-v0.9.5--beta-purple.svg)](https://nephele.arisfusion.com/changelog)
 [![GitHub stars](https://img.shields.io/github/stars/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/stargazers)
 [![GitHub last commit](https://img.shields.io/github/last-commit/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/commits)
 
@@ -22,11 +22,11 @@ Auditable subset of the [Nephele Workshop](https://nephele.arisfusion.com) clien
 
 ## Current snapshot
 
-Client release: **0.9.4-beta.1**, released 2026-12-17. This snapshot contains the evidence, watermark, AI-metadata and process-archive sealing code shipped in that release.
+Client release: **0.9.5-beta**, released 2026-12-25. This snapshot contains the evidence, watermark, AI-metadata and process-archive sealing code shipped in that release.
 
-Every file is read from the client repository's `v0.9.4-beta.1` tag, not a working tree. The last commit that touched a mirrored file is `8f625b162847991956996e53322ce00f22e192ff`. File mappings and SHA-256 digests are in [SNAPSHOT.json](SNAPSHOT.json); the `v0.9.4-beta.1` tag in this repository marks this snapshot.
+Every file is read from the client repository's `v0.9.5-beta` tag, not a working tree. The last commit that touched a mirrored file is `39b56b7ff7fce46875c4ac08e74fadd1ce35971f`. File mappings and SHA-256 digests are in [SNAPSHOT.json](SNAPSHOT.json); the `v0.9.5-beta` tag in this repository marks this snapshot.
 
-Since the previous snapshot (0.8.1-beta): changed `packer/watermark_protection.py`, `tests/unit/test_watermark_authenticated.py`, `validator/c2pa_verifier.py`; added `process_recorder/archive.py`, `process_recorder/credential.py`, `process_recorder/fingerprint.py`, `process_recorder/stats.py`, `process_recorder/verify.py`, `tests/unit/test_process_credential.py`, `tests/unit/test_process_fingerprint.py`, `tests/unit/test_recorder_verify.py`.
+Since the previous snapshot (0.9.4-beta.1): changed `process_recorder/archive.py`, `tests/unit/test_rights_manifest_binding.py`.
 
 ## What this is
 

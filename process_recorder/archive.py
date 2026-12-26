@@ -2229,10 +2229,17 @@ def _prepare_recovery(sitting_dir: Path, pending: dict) -> tuple:
     return kwargs, diagnostic
 
 
-def _note_recovery_outcome(kwargs: Optional[dict], diagnostic: dict, elapsed_s: float) -> None:
+def telemetry_id(value: str) -> str:
+    """Correlate sessions without exposing renamed archive directories."""
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:24] if value else ""
+
+
+def _note_recovery_outcome(sitting_dir: Path, kwargs: Optional[dict], diagnostic: dict, elapsed_s: float) -> None:
     """Counts and reason codes only; the bridge drains these for telemetry."""
     _RECOVERY_OUTCOMES.append(
         {
+            "sitting_id": telemetry_id(sitting_dir.name),
+            "work_id": telemetry_id(sitting_dir.parent.name),
             "state": kwargs["recovery"]["outcome"] if kwargs is not None else diagnostic.get("state", ""),
             "reasons": ",".join(diagnostic.get("reasons") or []),
             "frame_count": int(kwargs["frame_count"]) if kwargs is not None else 0,
@@ -2335,7 +2342,7 @@ def recover_orphan_sittings(attest: bool = True, *, force: bool = False) -> int:
                             latest["recovery"] = diagnostic
                             _write_json_atomic(sitting_dir / PENDING_FILENAME, latest)
                         _RECOVERY_REVISION += 1
-                        _note_recovery_outcome(kwargs, diagnostic, time.monotonic() - recovery_started)
+                        _note_recovery_outcome(sitting_dir, kwargs, diagnostic, time.monotonic() - recovery_started)
                     finally:
                         _ARCHIVE_STATE_LOCK.release()
                 except Exception:

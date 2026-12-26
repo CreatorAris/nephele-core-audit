@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10-blue.svg)](https://www.python.org)
-[![Tracks](https://img.shields.io/badge/tracks-v0.9.4--beta.1-purple.svg)](https://nephele.arisfusion.com/changelog)
+[![Tracks](https://img.shields.io/badge/tracks-v0.9.5--beta-purple.svg)](https://nephele.arisfusion.com/changelog)
 [![GitHub stars](https://img.shields.io/github/stars/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/stargazers)
 [![GitHub last commit](https://img.shields.io/github/last-commit/CreatorAris/nephele-core-audit.svg)](https://github.com/CreatorAris/nephele-core-audit/commits)
 
@@ -22,11 +22,11 @@
 
 ## 当前快照
 
-客户端版本：**0.9.4-beta.1**，已于 2026-12-17 发布。本快照包含该版本实际发布的存证、水印、AI 元数据检测与过程档案封存代码。
+客户端版本：**0.9.5-beta**，已于 2026-12-25 发布。本快照包含该版本实际发布的存证、水印、AI 元数据检测与过程档案封存代码。
 
-所有文件取自客户端仓库的 `v0.9.4-beta.1` tag（不是工作区）。最近一次改动镜像文件的提交为 `8f625b162847991956996e53322ce00f22e192ff`。逐文件映射与 SHA-256 见 [SNAPSHOT.json](SNAPSHOT.json)，本仓库的 `v0.9.4-beta.1` tag 标记本次快照。
+所有文件取自客户端仓库的 `v0.9.5-beta` tag（不是工作区）。最近一次改动镜像文件的提交为 `39b56b7ff7fce46875c4ac08e74fadd1ce35971f`。逐文件映射与 SHA-256 见 [SNAPSHOT.json](SNAPSHOT.json)，本仓库的 `v0.9.5-beta` tag 标记本次快照。
 
-相对上一快照 0.8.1-beta：改动 `packer/watermark_protection.py`, `tests/unit/test_watermark_authenticated.py`, `validator/c2pa_verifier.py`；新增 `process_recorder/archive.py`, `process_recorder/credential.py`, `process_recorder/fingerprint.py`, `process_recorder/stats.py`, `process_recorder/verify.py`, `tests/unit/test_process_credential.py`, `tests/unit/test_process_fingerprint.py`, `tests/unit/test_recorder_verify.py`。
+相对上一快照 0.9.4-beta.1：改动 `process_recorder/archive.py`, `tests/unit/test_rights_manifest_binding.py`。
 
 ## 这是什么
 

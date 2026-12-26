@@ -127,6 +127,7 @@ def test_browser_binding_and_verdicts(issued):
         ("async function sha256bytes", "async function verifyNep"),
         ("function certificationBinding", "async function verifyEvidenceNep"),
         ("async function sha256hex", "function parseTSAToken"),
+        ("async function applyTSASignature", "// Returns { status: 'verified'"),
         ("function renderCertificationResults", "function renderEvidenceResults"),
     ]:
         script += page[page.index(start) : page.index(end)] + "\n"
@@ -135,7 +136,7 @@ const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 let tokenHash = input.digest;
 const currentLang = 'zh';
 function parseTSAToken() { return {valid:true, messageHash:tokenHash}; }
-async function verifyTSASignature() { return {status:'verified'}; }
+async function verifyTSASignature() { return {status:'verified', tst:{messageHash:tokenHash}}; }
 function t(key) { return key; }
 function esc(value) { return String(value); }
 function formatDate(value) { return value; }
